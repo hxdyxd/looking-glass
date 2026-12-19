@@ -1,0 +1,57 @@
+{
+  "listen": "0.0.0.0",
+  "port": 80,
+  "site_title": "Looking Glass",
+  "site_footer": "Looking Glass",
+  "site_host": "lg.example.com",
+  "asn": "AS12345",
+  "nexttrace_bin": "nexttrace",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Node 1",
+      "ipv4": "192.0.2.10",
+      "ipv6": "2001:db8::10",
+      "enabled": true,
+      "ssh_host": "192.0.2.10",
+      "ssh_port": 22,
+      "ssh_user": "",
+      "ssh_auth": "password",
+      "ssh_password": "",
+      "ssh_key": "",
+      "ping": "linux",
+      "traceroute": "linux",
+      "mtr": true,
+      "nexttrace": true,
+      "bgp": false,
+      "ros_host": "",
+      "ros_method": "ssh",
+      "ros_ssh_port": 22,
+      "ros_api_port": 8728,
+      "ros_user": "",
+      "ros_password": ""
+    }
+  ],
+  "mounts": [],
+  "admin_user": "admin",
+  "admin_hash": "",
+  "session_hours": 12,
+  "retention_days": 14,
+  "log_enabled": true,
+  "qos": {
+    "enabled": true,
+    "per_ip_per_min": 8,
+    "per_ip_per_hour": 40,
+    "per_ip_concurrency": 1,
+    "global_concurrency": 2,
+    "cooldown_sec": 3,
+    "commands": {
+      "ping": true,
+      "traceroute": true,
+      "mtr": true,
+      "nexttrace": true,
+      "bgp": true
+    },
+    "whitelist": []
+  }
+}

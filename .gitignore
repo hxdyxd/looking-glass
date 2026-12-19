@@ -1,0 +1,14 @@
+config.json
+config.local.json
+admin.pass
+logs.db
+*.db
+*.pyc
+__pycache__/
+probe_*.py
+.DS_Store
+.env
+.env.*
+*.pem
+id_rsa
+id_ed25519

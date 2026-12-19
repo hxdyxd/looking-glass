@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Looking Glass 后台</title>
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <section id="login" class="login hidden">
+    <form id="login-form">
+      <h1>管理登录</h1>
+      <p>访问日志和功能配置只在这里查看。</p>
+      <label>账号<input id="username" autocomplete="username" required></label>
+      <label>密码<input id="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-err" class="err"></p>
+      <button type="submit">进入</button>
+    </form>
+  </section>
+
+  <div id="app" class="hidden">
+    <header>
+      <div>
+        <h1 id="title">监控大屏</h1>
+        <div class="sub" id="clock">Looking Glass</div>
+      </div>
+      <nav>
+        <a href="/admin/" data-page="screen">大屏</a>
+        <a href="/admin/logs" data-page="logs">日志</a>
+        <a href="/admin/nodes" data-page="nodes">节点</a>
+        <a href="/admin/settings" data-page="settings">配置</a>
+        <button type="button" id="logout">退出</button>
+      </nav>
+    </header>
+    <main>
+      <section id="page-screen">
+        <div class="filters row">
+          <button type="button" data-range="1h">1 小时</button>
+          <button type="button" data-range="24h" class="on">24 小时</button>
+          <button type="button" data-range="7d">7 天</button>
+          <button type="button" class="primary" id="refresh">刷新</button>
+          <span class="hint" id="live">自动刷新 5 秒</span>
+        </div>
+        <p id="screen-err" class="err"></p>
+        <section class="lamps" id="lamps"></section>
+        <section class="kpis" id="kpis"></section>
+        <section class="grid2">
+          <div class="panel">
+            <h2>实时事件</h2>
+            <div class="tablewrap">
+              <table>
+                <thead><tr><th>时间</th><th>IP</th><th>ASN</th><th>命令</th><th>目标</th><th>状态</th><th>耗时</th></tr></thead>
+                <tbody id="recent"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel"><h2>请求趋势</h2><div class="bars" id="hourly"></div></div>
+        </section>
+        <section class="grid3">
+          <div class="panel"><h2>命令</h2><div class="list" id="commands"></div></div>
+          <div class="panel"><h2>国家 / 地区</h2><div class="list" id="countries"></div></div>
+          <div class="panel"><h2>ASN</h2><div class="list" id="asns"></div></div>
+        </section>
+        <section class="grid2">
+          <div class="panel"><h2>来源 IP</h2><div class="list" id="ips"></div></div>
+          <div class="panel"><h2>查询目标</h2><div class="list" id="targets"></div></div>
+        </section>
+        <section class="panel"><h2>节点状态</h2><div class="list" id="health"></div></section>
+      </section>
+
+      <section id="page-logs" class="hidden">
+        <div class="filters">
+          <div class="row">
+            <button type="button" data-range="1h">1 小时</button>
+            <button type="button" data-range="24h" class="on">24 小时</button>
+            <button type="button" data-range="7d">7 天</button>
+            <input id="ip" placeholder="IP">
+            <input id="country" placeholder="国家码" size="6">
+            <input id="asn" placeholder="ASN" size="8">
+            <select id="command">
+              <option value="">命令</option>
+              <option>ping</option>
+              <option>traceroute</option>
+              <option>mtr</option>
+              <option>nexttrace</option>
+              <option>bgp</option>
+            </select>
+            <select id="status">
+              <option value="">状态</option>
+              <option value="200">200</option>
+              <option value="400">400</option>
+              <option value="429">429</option>
+            </select>
+            <select id="bot">
+              <option value="">全部</option>
+              <option value="0">非机器人</option>
+              <option value="1">仅机器人</option>
+            </select>
+            <input id="q" placeholder="搜索 IP / ASN / 目标 / 路径 / UA">
+            <select id="gap">
+              <option value="1">间隔 1 分钟</option>
+              <option value="10" selected>间隔 10 分钟</option>
+              <option value="30">间隔 30 分钟</option>
+            </select>
+            <select id="sort">
+              <option value="latest" selected>最新访问优先</option>
+              <option value="first">首次访问优先</option>
+            </select>
+            <button type="button" id="fold" class="on">折叠</button>
+            <button type="button" class="primary" id="query">筛选</button>
+            <button type="button" id="export">导出 CSV</button>
+          </div>
+          <p class="hint">同一 IP 在间隔内的连续访问收成一组。点一行查看详情，多条记录可再展开。</p>
+          <p id="log-err" class="err"></p>
+        </div>
+        <section class="panel">
+          <div class="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>时间</th><th>IP</th><th>ASN</th><th>地区</th><th>命令</th><th>目标</th><th>状态</th><th>结果</th><th>设备</th><th>耗时</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="count"></span>
+            <span class="row">
+              <button type="button" id="prev">上一页</button>
+              <span id="pageno"></span>
+              <button type="button" id="next">下一页</button>
+            </span>
+          </div>
+        </section>
+      </section>
+
+      <section id="page-nodes" class="hidden">
+        <section class="panel">
+          <h2>节点</h2>
+          <p class="sub">一行一个节点。点开后配置 Linux SSH 和 RouterOS。nexttrace、mtr 只在 Linux 上运行；ping、traceroute 可选 Linux 或 RouterOS；BGP 只走 RouterOS，登录可选 API 或 SSH。</p>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>名称</th><th>Linux</th><th>探测</th><th>RouterOS</th><th>状态</th></tr></thead>
+              <tbody id="node-rows"></tbody>
+            </table>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button type="button" id="add-node">新增节点</button>
+          </div>
+          <p id="node-err" class="err"></p>
+        </section>
+      </section>
+
+      <section id="page-settings" class="hidden">
+        <section class="panel">
+          <h2>站点</h2>
+          <div class="form">
+            <label>标题<input id="site-title"></label>
+            <label>页脚<input id="site-footer"></label>
+            <label>域名<input id="site-host" placeholder="lg.example.com"></label>
+            <label>ASN<input id="site-asn" placeholder="AS12345"></label>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>QoS</h2>
+          <p class="sub">默认开启，用来限制同一地址的查询频率和并发。白名单地址跳过单 IP 频率和冷却，仍受全局并发限制。</p>
+          <div class="form">
+            <label><span><input id="qos-on" type="checkbox"> 启用 QoS</span></label>
+            <label>每 IP 每分钟<input id="per-min" type="number" min="1" max="60"></label>
+            <label>每 IP 每小时<input id="per-hour" type="number" min="1" max="300"></label>
+            <label>每 IP 并发<input id="per-conc" type="number" min="1" max="4"></label>
+            <label>全局并发<input id="global-conc" type="number" min="1" max="4"></label>
+            <label>冷却秒数<input id="cooldown" type="number" min="0" max="60"></label>
+            <label><span><input id="cmd-ping" type="checkbox"> ping</span></label>
+            <label><span><input id="cmd-traceroute" type="checkbox"> traceroute</span></label>
+            <label><span><input id="cmd-mtr" type="checkbox"> mtr</span></label>
+            <label><span><input id="cmd-nexttrace" type="checkbox"> nexttrace</span></label>
+            <label><span><input id="cmd-bgp" type="checkbox"> bgp</span></label>
+            <label class="wide">白名单，每行一个 IP 或网段<textarea id="whitelist" rows="6" placeholder="192.0.2.0/24"></textarea></label>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>日志</h2>
+          <div class="form">
+            <label>保留天数<input id="retention" type="number" min="1" max="90"></label>
+            <label>登录有效小时<input id="hours" type="number" min="1" max="168"></label>
+            <label><span><input id="logon" type="checkbox"> 记录访问</span></label>
+            <div><button type="button" class="primary" id="save">保存配置</button></div>
+          </div>
+          <p id="set-err" class="err"></p>
+        </section>
+        <section class="panel">
+          <h2>账号</h2>
+          <p class="sub">当前账号 <b id="curuser"></b>。修改后需要重新登录。</p>
+          <div class="form">
+            <label>新账号，留空则不改<input id="user" autocomplete="username"></label>
+            <label>当前密码<input id="cur" type="password" autocomplete="current-password"></label>
+            <label>新密码，至少 8 位，留空则不改<input id="npw" type="password" autocomplete="new-password"></label>
+            <div><button type="button" id="savepw">修改账号或密码</button></div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <div id="node-modal" class="modal hidden">
+    <form id="node-form" class="modal-card">
+      <div class="drawer-head">
+        <h2 id="node-modal-title">节点配置</h2>
+        <button type="button" id="node-close">关闭</button>
+      </div>
+      <div class="form">
+        <label>ID<input id="node-id"></label>
+        <label>名称<input id="node-name"></label>
+        <label>IPv4<input id="node-v4"></label>
+        <label>IPv6<input id="node-v6"></label>
+        <label><span><input id="node-on" type="checkbox"> 启用节点</span></label>
+      </div>
+      <h3>Linux 主机</h3>
+      <p class="sub">mtr 和 nexttrace 只在这台 Linux 上运行。ping 和 traceroute 选 Linux 时也走这里。主机留空表示 Looking Glass 本机。</p>
+      <div class="form">
+        <label>SSH 主机<input id="ssh-host" placeholder="127.0.0.1"></label>
+        <label>SSH 端口<input id="ssh-port" type="number" min="1" max="65535"></label>
+        <label>SSH 账号<input id="ssh-user" autocomplete="off"></label>
+        <label>登录方式<select id="ssh-auth"><option value="password">密码</option><option value="key">密钥</option></select></label>
+        <label>SSH 密码<input id="ssh-password" type="password" autocomplete="new-password"></label>
+        <label>密钥路径<input id="ssh-key" placeholder="/path/to/key"></label>
+        <label>ping<select id="node-ping"><option value="linux">Linux</option><option value="ros">RouterOS</option><option value="off">关闭</option></select></label>
+        <label>traceroute<select id="node-traceroute"><option value="linux">Linux</option><option value="ros">RouterOS</option><option value="off">关闭</option></select></label>
+        <label><span><input id="node-mtr" type="checkbox"> mtr（仅 Linux）</span></label>
+        <label><span><input id="node-nexttrace" type="checkbox"> nexttrace（仅 Linux）</span></label>
+      </div>
+      <h3>RouterOS</h3>
+      <p class="sub">BGP 只在 RouterOS 上查询。开启 BGP，或把 ping / traceroute 设为 RouterOS 后，需要填写路由器登录信息。</p>
+      <div class="form">
+        <label><span><input id="node-bgp" type="checkbox"> 启用 BGP</span></label>
+        <label>路由器地址<input id="ros-host"></label>
+        <label>登录方式<select id="ros-method"><option value="ssh">SSH</option><option value="api">API</option></select></label>
+        <label>SSH 端口<input id="ros-ssh-port" type="number" min="1" max="65535"></label>
+        <label>API 端口<input id="ros-api-port" type="number" min="1" max="65535"></label>
+        <label>登录账号<input id="ros-user" autocomplete="off"></label>
+        <label>登录密码<input id="ros-password" type="password" autocomplete="new-password"></label>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button type="submit" class="primary">保存节点</button>
+        <button type="button" id="node-delete">删除节点</button>
+      </div>
+      <p id="node-modal-err" class="err"></p>
+    </form>
+  </div>
+  <aside id="detail" class="drawer hidden">
+    <div class="drawer-head">
+      <h2>日志详情</h2>
+      <button type="button" id="detail-close">关闭</button>
+    </div>
+    <dl id="detail-body"></dl>
+    <div id="detail-items"></div>
+  </aside>
+  <script src="/admin.js"></script>
+</body>
+</html>
