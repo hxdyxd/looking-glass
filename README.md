@@ -1,6 +1,6 @@
 # Looking Glass
 
-一个独立的 Looking Glass，提供 ping、traceroute、mtr、nexttrace 和 BGP 查询，并带管理后台、QoS、访问日志和多节点配置。它不依赖其他管理系统。
+一个独立的 Looking Glass，提供 ping、traceroute、mtr、nexttrace 和 BGP 查询，并带管理后台、QoS、访问日志和多节点配置。它不依赖其他管理系统。公开页面和后台支持中文和英语，语言跟随浏览器，也可以手动切换。
 
 站点名称、ASN、节点地址、SSH 和 RouterOS 登录信息都放在配置文件里，不要写进代码。
 

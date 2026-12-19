@@ -39,6 +39,9 @@ input, select {
   font-weight: 650;
 }
 .login button { margin-top: 18px; width: 100%; padding: 11px; }
+.langs { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 12px; }
+.langs button, nav button[data-lang] { width: auto; margin: 0; padding: 6px 10px; }
+.langs button.on, nav button[data-lang].on { background: #e4b25c; color: #1a1408; border-color: #e4b25c; }
 header {
   display: flex;
   flex-wrap: wrap;

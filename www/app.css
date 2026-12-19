@@ -18,14 +18,36 @@ html, body {
     radial-gradient(1200px 420px at 50% 120%, rgba(176, 184, 196, 0.35), transparent 70%),
     var(--bg);
   color: var(--text);
-  font: 14px/1.5 "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+  font: 14px/1.5 system-ui, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
 }
 
 .top {
   height: 56px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   padding: 0 28px;
+}
+
+.langs {
+  display: flex;
+  gap: 6px;
+}
+
+.langs button {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.langs button.on {
+  color: var(--text);
+  border-color: var(--accent);
 }
 
 .brand {

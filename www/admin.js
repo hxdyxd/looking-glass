@@ -26,13 +26,14 @@ async function api(path, opt) {
   const res = await fetch(path, Object.assign({ credentials: "same-origin" }, opt || {}));
   const type = res.headers.get("Content-Type") || "";
   const data = type.indexOf("json") >= 0 ? await res.json() : await res.text();
-  if (!res.ok) throw new Error((data && data.error) || "请求失败");
+  if (!res.ok) throw new Error((data && data.error) || LGI18N.t("request_failed"));
   return data;
 }
 
 function setNav() {
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === page));
-  $("title").textContent = page === "logs" ? "访问日志" : page === "settings" ? "配置" : page === "nodes" ? "节点" : "监控大屏";
+  $("title").textContent = page === "logs" ? LGI18N.t("logs_title") : page === "settings" ? LGI18N.t("settings") : page === "nodes" ? LGI18N.t("nodes") : LGI18N.t("screen");
+  document.title = LGI18N.t("admin_title");
   show("page-screen", page === "screen");
   show("page-logs", page === "logs");
   show("page-settings", page === "settings");
@@ -43,7 +44,7 @@ function fillList(id, rows, empty) {
   const box = $(id);
   box.textContent = "";
   if (!rows || !rows.length) {
-    box.appendChild(Object.assign(document.createElement("div"), { textContent: empty || "暂无数据" }));
+    box.appendChild(Object.assign(document.createElement("div"), { textContent: empty || LGI18N.t("no_data") }));
     return;
   }
   rows.forEach((row) => {
@@ -78,31 +79,31 @@ function addDetail(label, value) {
 function openDetail(row, items) {
   $("detail-body").textContent = "";
   $("detail-items").textContent = "";
-  addDetail("时间", fmtTime(row.ts1 || row.ts));
-  addDetail("首次", row.ts0 ? fmtTime(row.ts0) : fmtTime(row.ts));
+  addDetail(LGI18N.t("time"), fmtTime(row.ts1 || row.ts));
+  addDetail(LGI18N.t("first"), row.ts0 ? fmtTime(row.ts0) : fmtTime(row.ts));
   addDetail("IP", row.ip);
   addDetail("ASN", asnText(row) + (row.as_org ? " · " + row.as_org : ""));
-  addDetail("地区", row.cf_country);
-  addDetail("节点", row.node);
-  addDetail("命令", (row.commands && row.commands.join(", ")) || row.command || row.path);
-  addDetail("目标", row.target);
-  addDetail("解析", row.resolved);
-  addDetail("地址族", row.family);
-  addDetail("状态", row.status);
-  addDetail("结果", row.result);
-  addDetail("耗时", (row.dur_ms || 0) + " ms");
-  addDetail("设备", [row.device, row.os, row.browser].filter(Boolean).join(" · "));
-  addDetail("Cloudflare", row.via_cf ? ("是 · " + (row.cf_colo || "") + " · " + (row.cf_ray || "")) : "否");
-  addDetail("边缘地址", row.edge_ip);
-  addDetail("协议", (row.scheme || "") + " " + (row.method || ""));
-  addDetail("主机", row.host);
-  addDetail("路径", row.path);
-  addDetail("来源页", row.referer);
+  addDetail(LGI18N.t("region"), row.cf_country);
+  addDetail(LGI18N.t("node"), row.node);
+  addDetail(LGI18N.t("cmd"), (row.commands && row.commands.join(", ")) || row.command || row.path);
+  addDetail(LGI18N.t("target"), row.target);
+  addDetail(LGI18N.t("resolved"), row.resolved);
+  addDetail(LGI18N.t("family"), row.family);
+  addDetail(LGI18N.t("status"), row.status);
+  addDetail(LGI18N.t("result"), row.result);
+  addDetail(LGI18N.t("duration"), (row.dur_ms || 0) + " ms");
+  addDetail(LGI18N.t("device"), [row.device, row.os, row.browser].filter(Boolean).join(" · "));
+  addDetail("Cloudflare", row.via_cf ? (LGI18N.t("yes") + " · " + (row.cf_colo || "") + " · " + (row.cf_ray || "")) : LGI18N.t("no"));
+  addDetail(LGI18N.t("edge_ip"), row.edge_ip);
+  addDetail(LGI18N.t("protocol"), (row.scheme || "") + " " + (row.method || ""));
+  addDetail(LGI18N.t("host"), row.host);
+  addDetail(LGI18N.t("path"), row.path);
+  addDetail(LGI18N.t("referer"), row.referer);
   addDetail("UA", row.ua);
-  addDetail("备注", row.detail);
+  addDetail(LGI18N.t("note"), row.detail);
   if (items && items.length > 1) {
     const title = document.createElement("h3");
-    title.textContent = "这一组的每一次访问";
+    title.textContent = LGI18N.t("group_items");
     $("detail-items").appendChild(title);
     items.forEach((item) => {
       const btn = document.createElement("button");
@@ -128,18 +129,18 @@ async function loadScreen() {
     const host = data.site_host || location.host;
     $("clock").textContent = host + " · " + fmtTime(data.now || Date.now());
     $("lamps").textContent = "";
-    $("lamps").appendChild(lamp("Looking Glass", "运行中", "ok"));
-    $("lamps").appendChild(lamp("BGP 路由器", routerOk ? "可达 " + h.router.ms + " ms" : "不可达", routerOk ? "ok" : "bad"));
-    $("lamps").appendChild(lamp("QoS", qosOn ? "防护开启" : "防护关闭", qosOn ? "ok" : "warn"));
-    $("lamps").appendChild(lamp("进行中查询", String(h.active || 0), (h.active || 0) > 0 ? "warn" : "ok"));
+    $("lamps").appendChild(lamp("Looking Glass", LGI18N.t("running"), "ok"));
+    $("lamps").appendChild(lamp(LGI18N.t("bgp_router"), routerOk ? LGI18N.t("reachable", { ms: h.router.ms }) : LGI18N.t("unreachable"), routerOk ? "ok" : "bad"));
+    $("lamps").appendChild(lamp("QoS", qosOn ? LGI18N.t("qos_on_lamp") : LGI18N.t("qos_off_lamp"), qosOn ? "ok" : "warn"));
+    $("lamps").appendChild(lamp(LGI18N.t("active_queries"), String(h.active || 0), (h.active || 0) > 0 ? "warn" : "ok"));
     $("kpis").innerHTML = "";
     [
-      [data.queries, "查询"],
-      [data.ok, "成功"],
-      [data.limited, "限流"],
-      [data.failed, "失败"],
-      [data.unique_ip, "独立 IP"],
-      [data.avg_ms + " ms", "平均耗时"],
+      [data.queries, LGI18N.t("queries")],
+      [data.ok, LGI18N.t("ok")],
+      [data.limited, LGI18N.t("limited")],
+      [data.failed, LGI18N.t("failed")],
+      [data.unique_ip, LGI18N.t("unique_ip")],
+      [data.avg_ms + " ms", LGI18N.t("avg_ms")],
     ].forEach((item) => {
       const cell = document.createElement("div");
       cell.innerHTML = "<b></b><span></span>";
@@ -163,28 +164,28 @@ async function loadScreen() {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
       td.colSpan = 7;
-      td.textContent = "暂无事件";
+      td.textContent = LGI18N.t("no_events");
       tr.appendChild(td);
       $("recent").appendChild(tr);
     }
     const nodeLines = (h.nodes || []).map((node) => ({
-      name: node.name + (node.enabled ? "" : "（停用）"),
-      n: (node.commands || []).join(", ") || "无功能",
+      name: node.name + (node.enabled ? "" : LGI18N.t("disabled_node")),
+      n: (node.commands || []).join(", ") || LGI18N.t("no_feature"),
     }));
     fillList("health", [
-      { name: "运行时间", n: Math.floor((h.uptime_sec || 0) / 60) + " 分钟" },
-      { name: "负载", n: (h.load || []).join(" / ") },
-      { name: "可用内存", n: Math.round((mem.avail_kb || 0) / 1024) + " MB" },
-      { name: "磁盘剩余", n: (disk.free_mb || 0) + " MB" },
-      { name: "Cloudflare 回源", n: (data.via_cf || 0) + " / " + (data.total || 0) },
-      { name: "最近查询", n: data.last_query ? (data.last_query.command + " " + (data.last_query.resolved || "")) : "—" },
-      { name: "日志库", n: Math.round((h.db_bytes || 0) / 1024) + " KB" },
-      { name: "白名单", n: String(((h.qos || {}).whitelist || []).length) + " 条" },
+      { name: LGI18N.t("uptime"), n: LGI18N.t("minutes", { n: Math.floor((h.uptime_sec || 0) / 60) }) },
+      { name: LGI18N.t("load"), n: (h.load || []).join(" / ") },
+      { name: LGI18N.t("mem"), n: Math.round((mem.avail_kb || 0) / 1024) + " MB" },
+      { name: LGI18N.t("disk"), n: (disk.free_mb || 0) + " MB" },
+      { name: LGI18N.t("cf_origin"), n: (data.via_cf || 0) + " / " + (data.total || 0) },
+      { name: LGI18N.t("last_query"), n: data.last_query ? (data.last_query.command + " " + (data.last_query.resolved || "")) : "—" },
+      { name: LGI18N.t("log_db"), n: Math.round((h.db_bytes || 0) / 1024) + " KB" },
+      { name: LGI18N.t("whitelist_n"), n: LGI18N.t("whitelist_count", { n: ((h.qos || {}).whitelist || []).length }) },
     ].concat(nodeLines));
     fillList("hourly", (data.hours || []).map((row) => ({
       name: fmtTime(row.bucket * 3600000).slice(5, 16),
       n: row.n,
-    })), "暂无趋势");
+    })), LGI18N.t("no_trend"));
     fillList("commands", data.commands);
     fillList("countries", data.countries);
     fillList("asns", (data.asns || []).map((row) => ({
@@ -237,7 +238,7 @@ function addRow(tbody, row, child) {
     openDetail(row, !child && row.items ? row.items : []);
   });
   if (!child && row.items && row.items.length > 1) {
-    tr.title = "点击查看详情，再次点击可展开这一组";
+    tr.title = LGI18N.t("row_hint");
     tr.addEventListener("dblclick", (event) => {
       event.stopPropagation();
       const open = tr.dataset.open === "1";
@@ -266,7 +267,11 @@ async function loadLogs() {
     const pages = Math.max(1, Math.ceil((data.total || 0) / (data.size || 40)));
     $("rows").textContent = "";
     (data.rows || []).forEach((row) => addRow($("rows"), row, false));
-    $("count").textContent = (data.hits || 0) + " 条记录，" + (data.total || 0) + (data.grouped ? " 组" : " 条");
+    $("count").textContent = LGI18N.t("log_count", {
+      hits: data.hits || 0,
+      total: data.total || 0,
+      unit: data.grouped ? LGI18N.t("groups") : LGI18N.t("items"),
+    });
     $("pageno").textContent = logPage + " / " + pages;
   } catch (err) {
     $("log-err").textContent = err.message;
@@ -282,7 +287,7 @@ function featureText(node) {
   if (node.mtr) items.push("mtr");
   if (node.nexttrace) items.push("nexttrace");
   if (node.bgp) items.push("bgp");
-  return items.join(", ") || "未开启";
+  return items.join(", ") || LGI18N.t("no_feature_on");
 }
 
 function renderNodes() {
@@ -292,10 +297,10 @@ function renderNodes() {
     const tr = document.createElement("tr");
     [
       node.name || node.id || "—",
-      (node.ssh_host || "本机") + (node.ssh_user ? " · " + node.ssh_user : ""),
+      (node.ssh_host || LGI18N.t("local_host")) + (node.ssh_user ? " · " + node.ssh_user : ""),
       featureText(node),
       node.ros_host ? (node.ros_host + " · " + (node.ros_method || "ssh").toUpperCase()) : "—",
-      node.enabled === false ? "停用" : "启用",
+      node.enabled === false ? LGI18N.t("disabled") : LGI18N.t("enabled"),
     ].forEach((value) => {
       const td = document.createElement("td");
       td.textContent = value;
@@ -309,7 +314,7 @@ function renderNodes() {
 function openNode(index) {
   editIndex = index;
   const node = index >= 0 ? (nodes[index] || {}) : {};
-  $("node-modal-title").textContent = index < 0 || !node.id ? "新增节点" : "编辑节点";
+  $("node-modal-title").textContent = index < 0 || !node.id ? LGI18N.t("add_node_title") : LGI18N.t("edit_node");
   $("node-id").value = node.id || "";
   $("node-name").value = node.name || "";
   $("node-v4").value = node.ipv4 || "";
@@ -320,7 +325,7 @@ function openNode(index) {
   $("ssh-user").value = node.ssh_user || "";
   $("ssh-auth").value = node.ssh_auth || "password";
   $("ssh-password").value = "";
-  $("ssh-password").placeholder = node.ssh_password_set ? "已保存，留空不改" : "";
+  $("ssh-password").placeholder = node.ssh_password_set ? LGI18N.t("saved_keep") : "";
   $("ssh-key").value = node.ssh_key || "";
   $("node-ping").value = node.ping || "linux";
   $("node-traceroute").value = node.traceroute || "linux";
@@ -333,7 +338,7 @@ function openNode(index) {
   $("ros-api-port").value = node.ros_api_port || 8728;
   $("ros-user").value = node.ros_user || "";
   $("ros-password").value = "";
-  $("ros-password").placeholder = node.ros_password_set ? "已保存，留空不改" : "";
+  $("ros-password").placeholder = node.ros_password_set ? LGI18N.t("saved_keep") : "";
   $("node-modal-err").textContent = "";
   show("node-modal", true);
 }
@@ -397,6 +402,7 @@ function fillSettings() {
   $("hours").value = settings.session_hours;
   $("logon").checked = !!settings.log_enabled;
   $("curuser").textContent = settings.admin_user || "";
+  $("account-hint").textContent = LGI18N.t("account_hint", { user: settings.admin_user || "" });
   nodes = JSON.parse(JSON.stringify(settings.nodes || []));
   renderNodes();
 }
@@ -468,7 +474,7 @@ document.querySelectorAll("[data-range]").forEach((btn) => {
 $("add-node").addEventListener("click", () => {
   openNode(-1);
   $("node-id").value = "node" + (nodes.length + 1);
-  $("node-name").value = "新节点";
+  $("node-name").value = LGI18N.t("new_node");
 });
 $("node-close").addEventListener("click", () => show("node-modal", false));
 $("node-form").addEventListener("submit", async (event) => {
@@ -481,7 +487,7 @@ $("node-form").addEventListener("submit", async (event) => {
   try {
     await saveNodes(next);
     show("node-modal", false);
-    $("node-err").textContent = "已保存";
+    $("node-err").textContent = LGI18N.t("saved");
   } catch (err) {
     $("node-modal-err").textContent = err.message;
   }
@@ -495,7 +501,7 @@ $("node-delete").addEventListener("click", async () => {
   try {
     await saveNodes(next);
     show("node-modal", false);
-    $("node-err").textContent = "已删除";
+    $("node-err").textContent = LGI18N.t("deleted");
   } catch (err) {
     $("node-modal-err").textContent = err.message;
   }
@@ -535,7 +541,7 @@ $("save").addEventListener("click", async () => {
     });
     settings = data.settings || settings;
     fillSettings();
-    $("set-err").textContent = "已保存";
+    $("set-err").textContent = LGI18N.t("saved");
   } catch (err) {
     $("set-err").textContent = err.message;
   }
@@ -559,4 +565,20 @@ $("savepw").addEventListener("click", async () => {
   }
 });
 
+document.querySelectorAll("[data-lang]").forEach((btn) => {
+  btn.addEventListener("click", (event) => {
+    event.preventDefault();
+    LGI18N.setLang(btn.getAttribute("data-lang"));
+    document.title = LGI18N.t("admin_title");
+    if (!$("app").classList.contains("hidden")) {
+      setNav();
+      fillSettings();
+      if (page === "screen") loadScreen();
+      if (page === "logs") loadLogs();
+    }
+  });
+});
+
+LGI18N.apply();
+document.title = LGI18N.t("admin_title");
 boot();

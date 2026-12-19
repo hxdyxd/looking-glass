@@ -122,7 +122,7 @@ function applyNode() {
     option.hidden = enabled.indexOf(option.value) < 0;
   });
   if (enabled.indexOf(command.value) < 0 && enabled.length) command.value = enabled[0];
-  if (node) write("已选择" + node.name + "节点。输入目标后运行可用命令。", true);
+  if (node) write(LGI18N.t("selected", { name: node.name }), true);
 }
 
 async function loadInfo() {
@@ -161,7 +161,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const target = targetInput.value.trim();
   if (!target) {
-    write("请输入主机名或 IP 地址。\n", true);
+    write(LGI18N.t("need_target") + "\n", true);
     return;
   }
   if (controller) controller.abort();
@@ -177,12 +177,13 @@ form.addEventListener("submit", async (event) => {
         target,
         family: document.getElementById("family").value,
         node: serverSelect.value,
+        lang: LGI18N.lang,
       }),
       signal: controller.signal,
     });
     if (!res.ok || !res.body) {
       const text = await res.text();
-      write((text || "请求失败") + "\n", true);
+      write((text || LGI18N.t("request_failed")) + "\n", true);
       return;
     }
     const reader = res.body.getReader();
@@ -201,8 +202,8 @@ form.addEventListener("submit", async (event) => {
       }
     }
   } catch (err) {
-    if (err.name !== "AbortError") write("连接中断。\n");
-    else write("已停止。\n");
+    if (err.name !== "AbortError") write(LGI18N.t("disconnected") + "\n");
+    else write(LGI18N.t("stopped") + "\n");
   } finally {
     setRunning(false);
     controller = null;
@@ -213,5 +214,14 @@ stopBtn.addEventListener("click", () => {
   if (controller) controller.abort();
 });
 
+document.querySelectorAll("[data-lang]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    LGI18N.setLang(btn.getAttribute("data-lang"));
+    if (info.nodes && info.nodes.length) applyNode();
+    else write(LGI18N.t("idle"), true);
+  });
+});
+
+LGI18N.apply();
 loadInfo();
 targetInput.focus();

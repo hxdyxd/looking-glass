@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 from urllib.request import Request, urlopen
@@ -29,6 +30,102 @@ HOST_RE = re.compile(r"^[A-Za-z0-9._:-]{1,253}$")
 NODE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 COMMANDS = ("ping", "traceroute", "mtr", "nexttrace", "bgp")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+MESSAGES = {
+    "zh": {
+        "bad_port": "登录端口超出范围",
+        "bad_addr": "节点地址格式不正确",
+        "bad_user": "登录账号格式不正确",
+        "bad_key": "密钥路径需为绝对路径",
+        "public_only": "只接受公网地址",
+        "bad_target": "目标格式不正确",
+        "family_mismatch": "地址族与所选协议不一致",
+        "resolve_fail": "无法解析该主机名",
+        "no_public": "主机名没有可用的公网地址",
+        "cmd_off": "该功能已关闭",
+        "busy": "当前查询较多，请稍后再试。",
+        "rate": "请求过于频繁，请稍后再试。",
+        "cooldown": "操作太快，请稍后再试。",
+        "ip_busy": "同一地址已有查询在进行。",
+        "login_incomplete": "节点登录信息不完整",
+        "key_missing": "节点密钥不可用",
+        "login_fail": "节点登录或查询失败",
+        "router_drop": "路由器连接中断",
+        "router_login": "路由器拒绝登录",
+        "router_query": "路由器拒绝了这次查询",
+        "no_route": "没有找到覆盖 %s 的路由。\n",
+        "bad_command": "不支持的命令",
+        "no_reply": "没有收到回应。\n",
+        "ros_cmd": "该命令不能在 RouterOS 上运行",
+        "unauthorized": "未登录",
+        "csrf": "校验失败",
+        "bad_request": "请求无效",
+        "bad_params": "参数错误",
+        "missing": "记录不存在",
+        "login_lock": "尝试过多，请稍后再试",
+        "bad_login": "账号或密码错误",
+        "bad_retention": "保留天数或登录有效期超出范围",
+        "bad_whitelist": "白名单格式不正确",
+        "need_node": "至少保留一个节点",
+        "bad_node": "节点参数错误",
+        "dup_node": "节点 ID 不能重复",
+        "need_enabled": "至少启用一个节点",
+        "bad_current": "当前密码不正确",
+        "bad_username": "账号需为 3-32 位字母、数字、._-",
+        "bad_password": "新密码需为 8 到 72 个字符",
+        "bad_request_dot": "请求无效。\n",
+        "no_node": "没有可用节点",
+        "timeout": "超时，已停止。",
+        "unsupported": "该节点不支持这个命令",
+        "query_fail": "查询失败。",
+    },
+    "en": {
+        "bad_port": "Login port is out of range",
+        "bad_addr": "Node address is invalid",
+        "bad_user": "Login username is invalid",
+        "bad_key": "Key path must be absolute",
+        "public_only": "Only public addresses are accepted",
+        "bad_target": "Target format is invalid",
+        "family_mismatch": "Address family does not match the selected protocol",
+        "resolve_fail": "Unable to resolve that hostname",
+        "no_public": "Hostname has no usable public address",
+        "cmd_off": "This command is disabled",
+        "busy": "Too many queries are running. Try again later.",
+        "rate": "Too many requests. Try again later.",
+        "cooldown": "Please wait a moment before querying again.",
+        "ip_busy": "A query from this address is already running.",
+        "login_incomplete": "Node login details are incomplete",
+        "key_missing": "Node key is unavailable",
+        "login_fail": "Node login or query failed",
+        "router_drop": "Router connection closed",
+        "router_login": "Router rejected the login",
+        "router_query": "Router rejected this query",
+        "no_route": "No route covering %s was found.\n",
+        "bad_command": "Unsupported command",
+        "no_reply": "No reply received.\n",
+        "ros_cmd": "This command cannot run on RouterOS",
+        "unauthorized": "Not signed in",
+        "csrf": "Request check failed",
+        "bad_request": "Invalid request",
+        "bad_params": "Invalid parameters",
+        "missing": "Record not found",
+        "login_lock": "Too many attempts. Try again later",
+        "bad_login": "Incorrect username or password",
+        "bad_retention": "Retention days or session hours are out of range",
+        "bad_whitelist": "Whitelist format is invalid",
+        "need_node": "Keep at least one node",
+        "bad_node": "Node parameters are invalid",
+        "dup_node": "Node IDs must be unique",
+        "need_enabled": "Enable at least one node",
+        "bad_current": "Current password is incorrect",
+        "bad_username": "Username must be 3-32 letters, digits, ._-",
+        "bad_password": "New password must be 8 to 72 characters",
+        "bad_request_dot": "Invalid request.\n",
+        "no_node": "No node is available",
+        "timeout": "Timed out and stopped.",
+        "unsupported": "This node does not support that command",
+        "query_fail": "Query failed.",
+    },
+}
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -117,6 +214,28 @@ def default_config():
     }
 
 
+def normalize_lang(value):
+    text = str(value or "").strip().lower().replace("_", "-")
+    if text.startswith("zh"):
+        return "zh"
+    if text.startswith("en"):
+        return "en"
+    return ""
+
+
+def msg(lang, key, *args):
+    table = MESSAGES.get(lang) or MESSAGES["zh"]
+    text = table.get(key) or MESSAGES["zh"].get(key) or key
+    return text % args if args else text
+
+
+def translate_exc(lang, exc):
+    key = str(exc)
+    if key in MESSAGES["zh"]:
+        return msg(lang, key)
+    return key
+
+
 def hash_password(password, salt=None):
     salt = salt or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
@@ -199,7 +318,7 @@ def clean_port(value, default):
     except (TypeError, ValueError):
         port = default
     if port < 1 or port > 65535:
-        raise ValueError("登录端口超出范围")
+        raise ValueError("bad_port")
     return port
 
 
@@ -224,12 +343,12 @@ def clean_node(raw, index=0):
     ros_user = str(raw.get("ros_user") or raw.get("bgp_user") or "").strip()
     for value in (ipv4, ipv6, ssh_host, ros_host):
         if value and not HOST_RE.match(value):
-            raise ValueError("节点地址格式不正确")
+            raise ValueError("bad_addr")
     for value in (ssh_user, ros_user):
         if value and not re.match(r"^[A-Za-z0-9._-]{1,32}$", value):
-            raise ValueError("登录账号格式不正确")
+            raise ValueError("bad_user")
     if ssh_key and (not ssh_key.startswith("/") or not re.match(r"^/[A-Za-z0-9._/-]{1,180}$", ssh_key)):
-        raise ValueError("密钥路径需为绝对路径")
+        raise ValueError("bad_key")
     bgp_on = raw.get("bgp")
     if isinstance(bgp_on, bool):
         bgp = bgp_on
@@ -464,28 +583,28 @@ def parse_ua(ua):
 def public_ip(value):
     ip = ipaddress.ip_address(value)
     if not ip.is_global:
-        raise ValueError("只接受公网地址")
+        raise ValueError("public_only")
     return ip
 
 
 def resolve_target(raw, family):
     text = (raw or "").strip()
     if not text or not HOST_RE.match(text):
-        raise ValueError("目标格式不正确")
+        raise ValueError("bad_target")
     want = {"ipv4": 4, "ipv6": 6}.get(family)
     try:
         ip = public_ip(text)
         if want and ip.version != want:
-            raise ValueError("地址族与所选协议不一致")
+            raise ValueError("family_mismatch")
         return str(ip), ip.version
     except ValueError as exc:
-        if "公网" in str(exc) or "地址族" in str(exc):
+        if str(exc) in ("public_only", "family_mismatch"):
             raise
     flags = socket.AF_INET if want == 4 else socket.AF_INET6 if want == 6 else 0
     try:
         infos = socket.getaddrinfo(text, None, flags, socket.SOCK_STREAM)
     except socket.gaierror:
-        raise ValueError("无法解析该主机名")
+        raise ValueError("resolve_fail")
     chosen = []
     for info in infos:
         addr = info[4][0]
@@ -497,7 +616,7 @@ def resolve_target(raw, family):
             continue
         chosen.append(ip)
     if not chosen:
-        raise ValueError("主机名没有可用的公网地址")
+        raise ValueError("no_public")
     if not want:
         v4 = [ip for ip in chosen if ip.version == 4]
         ip = v4[0] if v4 else chosen[0]
@@ -580,18 +699,18 @@ def public_nodes(cfg=None):
     return rows
 
 
-def qos_check(ip, command, node):
+def qos_check(ip, command, node, lang="zh"):
     cfg = current_cfg()
     qos = cfg.get("qos") or DEFAULT_QOS
     if command not in node_commands(node, cfg):
-        return "该功能已关闭"
+        return msg(lang, "cmd_off")
     now = time.time()
     global_conc = max(1, int(qos.get("global_concurrency") or 2))
     trusted = ip_allowed(ip, qos.get("whitelist") or [])
     if not qos.get("enabled", True) or trusted:
         with run_lock:
             if active >= global_conc:
-                return "当前查询较多，请稍后再试。"
+                return msg(lang, "busy")
         return ""
     per_min = max(1, int(qos.get("per_ip_per_min") or 8))
     per_hour = max(per_min, int(qos.get("per_ip_per_hour") or 40))
@@ -602,15 +721,15 @@ def qos_check(ip, command, node):
         recent = [stamp for stamp in hits if now - stamp < 60]
         if len(recent) >= per_min or len(hits) >= per_hour:
             client_hits[ip] = hits
-            return "请求过于频繁，请稍后再试。"
+            return msg(lang, "rate")
         last = client_last.get(ip) or 0
         if cooldown and now - last < cooldown:
-            return "操作太快，请稍后再试。"
+            return msg(lang, "cooldown")
         if active_ip.get(ip, 0) >= per_ip_conc:
-            return "同一地址已有查询在进行。"
+            return msg(lang, "ip_busy")
         with run_lock:
             if active >= global_conc:
-                return "当前查询较多，请稍后再试。"
+                return msg(lang, "busy")
         hits.append(now)
         client_hits[ip] = hits
         client_last[ip] = now
@@ -699,7 +818,7 @@ def ros_login(node):
 
 def ssh_exec(login, command, timeout):
     if not login.get("host") or not login.get("user"):
-        raise RuntimeError("节点登录信息不完整")
+        raise RuntimeError("login_incomplete")
     script = "/tmp/lg-askpass"
     if not os.path.isfile(script):
         with open(script, "w", encoding="utf-8") as fh:
@@ -719,7 +838,7 @@ def ssh_exec(login, command, timeout):
     ]
     if login.get("method") == "key":
         if not login.get("key") or not os.path.isfile(login.get("key")):
-            raise RuntimeError("节点密钥不可用")
+            raise RuntimeError("key_missing")
         cmd.extend([
             "-o", "PreferredAuthentications=publickey",
             "-o", "PasswordAuthentication=no",
@@ -737,7 +856,7 @@ def ssh_exec(login, command, timeout):
         capture_output=True, text=True, timeout=timeout,
     )
     if proc.returncode != 0 and not proc.stdout:
-        raise RuntimeError("节点登录或查询失败")
+        raise RuntimeError("login_fail")
     return proc.stdout or ""
 
 
@@ -758,7 +877,7 @@ def api_words(sock, words):
         while len(buf) < n:
             chunk = sock.recv(n - len(buf))
             if not chunk:
-                raise RuntimeError("路由器连接中断")
+                raise RuntimeError("router_drop")
             buf += chunk
         return buf
 
@@ -794,7 +913,7 @@ def ros_api(login, sentences, timeout):
     try:
         reply = api_words(sock, ["/login", "=name=" + login["user"], "=password=" + login["password"]])
         if not reply or reply[0] == "!trap":
-            raise RuntimeError("路由器拒绝登录")
+            raise RuntimeError("router_login")
         rows = []
         for sentence in sentences:
             reply = api_words(sock, sentence)
@@ -804,7 +923,7 @@ def ros_api(login, sentences, timeout):
                 if reply[0] == "!done":
                     break
                 if reply[0] == "!trap":
-                    raise RuntimeError("路由器拒绝了这次查询")
+                    raise RuntimeError("router_query")
                 if reply[0] == "!re":
                     rows.append(reply)
                 reply = api_words(sock, None)
@@ -823,9 +942,9 @@ def api_attr(words, key):
     return ""
 
 
-def format_routes(ip, routes):
+def format_routes(ip, routes, lang="zh"):
     if not routes:
-        return "没有找到覆盖 %s 的路由。\n" % ip
+        return msg(lang, "no_route", ip)
     best = max(item["plen"] for item in routes)
     picked = [item for item in routes if item["plen"] == best]
     bgp_rows = [item for item in picked if item["as_path"]]
@@ -889,47 +1008,46 @@ def route_from_api(ip, words):
     }
 
 
-def bgp_lookup(ip, node):
-    public_ip(ip)
+def api_prefix_routes(login, ip, plen):
+    addr = ipaddress.ip_address(ip)
+    network = ipaddress.ip_network("%s/%d" % (addr, plen), strict=False)
+    rows = ros_api(login, [[
+        "/routing/route/print",
+        "=.proplist=dst-address,bgp.as-path,bgp.local-pref,bgp.origin,contribution,active",
+        "?dst-address=%s" % network,
+    ]], 20)
+    found = []
+    for row in rows:
+        item = route_from_api(ip, row)
+        if item:
+            found.append(item)
+    return found
+
+
+def bgp_lookup_api(ip, node, lang="zh"):
     login = ros_login(node)
-    if login["api"]:
-        addr = ipaddress.ip_address(ip)
-        routes = []
-        sentences = []
-        limit = 32 if addr.version == 4 else 64
-        start = addr.max_prefixlen
-        for plen in range(start, start - limit, -1):
-            network = ipaddress.ip_network("%s/%d" % (addr, plen), strict=False)
-            sentences.append([
-                "/routing/route/print",
-                "=.proplist=dst-address,bgp.as-path,bgp.local-pref,bgp.origin,contribution,active",
-                "?dst-address=%s" % network,
-            ])
-        sock = socket.create_connection((login["host"], login["port"]), 6)
-        sock.settimeout(18)
-        try:
-            reply = api_words(sock, ["/login", "=name=" + login["user"], "=password=" + login["password"]])
-            if not reply or reply[0] == "!trap":
-                raise RuntimeError("路由器拒绝登录")
-            for sentence in sentences:
-                reply = api_words(sock, sentence)
-                found = []
-                while reply:
-                    if reply[0] == "!done":
-                        break
-                    if reply[0] == "!trap":
-                        raise RuntimeError("路由器拒绝了这次查询")
-                    if reply[0] == "!re":
-                        item = route_from_api(ip, reply)
-                        if item:
-                            found.append(item)
-                    reply = api_words(sock, None)
-                if found:
-                    routes = found
-                    break
-        finally:
-            sock.close()
-        return format_routes(ip, routes)
+    start = ipaddress.ip_address(ip).max_prefixlen
+    batch = 4
+    plen = start
+    while plen >= 0:
+        group = list(range(plen, max(-1, plen - batch), -1))
+        hits = {}
+        with ThreadPoolExecutor(max_workers=len(group)) as pool:
+            futs = {pool.submit(api_prefix_routes, login, ip, item): item for item in group}
+            for fut in as_completed(futs):
+                routes = fut.result()
+                if routes:
+                    hits[futs[fut]] = routes
+        if hits:
+            return format_routes(ip, hits[max(hits)], lang)
+        plen -= batch
+    return format_routes(ip, [], lang)
+
+
+def bgp_lookup_ssh(ip, node, lang="zh"):
+    login = ros_login(node)
+    login["api"] = False
+    login["port"] = int(node.get("ros_ssh_port") or 22)
     command = (
         ':put "===START==="; '
         ':do { /routing route print terse where %s in dst-address } on-error={ :put "ERR bgp" }; '
@@ -937,13 +1055,25 @@ def bgp_lookup(ip, node):
     ) % ip
     text = ssh_exec(login, command, 18)
     if "ERR bgp" in text:
-        raise RuntimeError("路由器拒绝了这次查询")
+        raise RuntimeError("router_query")
     routes = []
     for line in text.splitlines():
         item = route_from_terse(ip, line)
         if item:
             routes.append(item)
-    return format_routes(ip, routes)
+    return format_routes(ip, routes, lang)
+
+
+def bgp_lookup(ip, node, lang="zh"):
+    public_ip(ip)
+    # API equality cannot ask which prefixes cover an address, so the CLI
+    # longest-match query is used first. API remains the fallback.
+    try:
+        return bgp_lookup_ssh(ip, node, lang)
+    except Exception:
+        if (node or {}).get("ros_method") == "api":
+            return bgp_lookup_api(ip, node, lang)
+        raise
 
 
 def tool_command(command, ip, version):
@@ -974,7 +1104,7 @@ def tool_command(command, ip, version):
             args.append("-4")
         args.append(ip)
         return args, 75
-    raise ValueError("不支持的命令")
+    raise ValueError("bad_command")
 
 
 def ros_hop_label(section):
@@ -993,7 +1123,7 @@ def ros_rtt(value):
     return text + " ms"
 
 
-def format_ros_trace_api(rows):
+def format_ros_trace_api(rows, lang="zh"):
     hops = {}
     order = []
     for row in rows:
@@ -1016,10 +1146,10 @@ def format_ros_trace_api(rows):
             if last in ("", "0", "0.0", "0ms"):
                 last = "timeout"
         lines.append("%2s  %s  %s" % (ros_hop_label(section), addr, ros_rtt(last)))
-    return "\n".join(lines) + ("\n" if lines else "没有收到回应。\n")
+    return "\n".join(lines) + ("\n" if lines else msg(lang, "no_reply"))
 
 
-def format_ros_trace_ssh(text):
+def format_ros_trace_ssh(text, lang="zh"):
     block = (text or "").rsplit("Columns:", 1)[-1]
     lines = []
     for line in block.splitlines():
@@ -1040,7 +1170,7 @@ def format_ros_trace_ssh(text):
             if rtt == "-" and (token.endswith("ms") or token.replace(".", "", 1).isdigit()):
                 rtt = ros_rtt(token)
         lines.append("%2s  %s  %s" % (ros_hop_label(parts[0]), addr, rtt))
-    return "\n".join(lines) + ("\n" if lines else (text or "没有收到回应。\n"))
+    return "\n".join(lines) + ("\n" if lines else (text or msg(lang, "no_reply")))
 
 
 def ros_tool(command, ip):
@@ -1049,10 +1179,10 @@ def ros_tool(command, ip):
         return "/ping address=%s count=4" % ip, 16
     if command == "traceroute":
         return "/tool traceroute address=%s count=1 max-hops=20" % ip, 45
-    raise RuntimeError("该命令不能在 RouterOS 上运行")
+    raise RuntimeError("ros_cmd")
 
 
-def ros_api_tool(node, command, ip):
+def ros_api_tool(node, command, ip, lang="zh"):
     login = ros_login(node)
     login["api"] = True
     login["port"] = int(node.get("ros_api_port") or 8728)
@@ -1062,11 +1192,11 @@ def ros_api_tool(node, command, ip):
         for row in rows:
             host = api_attr(row, "host") or api_attr(row, "address") or ip
             lines.append("%s  %s  %s" % (api_attr(row, "seq") or "-", host, api_attr(row, "time") or "-"))
-        return "\n".join(lines) + ("\n" if lines else "没有收到回应。\n")
+        return "\n".join(lines) + ("\n" if lines else msg(lang, "no_reply"))
     if command == "traceroute":
         rows = ros_api(login, [["/tool/traceroute", "=address=" + ip, "=count=1", "=max-hops=20"]], 45)
-        return format_ros_trace_api(rows)
-    raise RuntimeError("该命令不能在 RouterOS 上运行")
+        return format_ros_trace_api(rows, lang)
+    raise RuntimeError("ros_cmd")
 
 
 def remote_tool(command, ip, version):
@@ -1475,6 +1605,22 @@ class Handler(BaseHTTPRequestHandler):
             return "https"
         return "http"
 
+    def pick_lang(self, payload=None):
+        query = parse_qs(urlparse(self.path).query)
+        body_lang = ""
+        if isinstance(payload, dict):
+            body_lang = payload.get("lang") or ""
+        return (
+            normalize_lang(body_lang)
+            or normalize_lang((query.get("lang") or [""])[0])
+            or normalize_lang(self.cookie("lg_lang"))
+            or normalize_lang((self.headers.get("Accept-Language") or "").split(",")[0])
+            or "zh"
+        )
+
+    def tr(self, key, *args):
+        return msg(self.pick_lang(), key, *args)
+
     def cookie(self, name):
         raw = self.headers.get("Cookie") or ""
         for part in raw.split(";"):
@@ -1564,19 +1710,19 @@ class Handler(BaseHTTPRequestHandler):
     def require_admin(self, write=False):
         sess = self.current_session()
         if not sess:
-            self.send_json(401, {"error": "未登录"})
+            self.send_json(401, {"error": self.tr("unauthorized")})
             return None
         if write:
             token = self.headers.get("X-CSRF") or ""
             if not hmac.compare_digest(token, sess["csrf"]):
-                self.send_json(403, {"error": "校验失败"})
+                self.send_json(403, {"error": self.tr("csrf")})
                 return None
         return sess
 
     def read_json(self, limit=4096):
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
-            raise ValueError("请求无效")
+            raise ValueError("bad_request")
         return json.loads(self.rfile.read(length).decode("utf-8"))
 
     def proxy(self, mount):
@@ -1667,7 +1813,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/api/me":
             sess = self.current_session()
             if not sess:
-                self.send_json(401, {"error": "未登录"})
+                self.send_json(401, {"error": self.tr("unauthorized")})
                 return
             cfg = current_cfg()
             self.send_json(200, {
@@ -1716,11 +1862,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 log_id = int((query.get("id") or ["0"])[0])
             except ValueError:
-                self.send_json(400, {"error": "参数错误"})
+                self.send_json(400, {"error": self.tr("bad_params")})
                 return
             rows = db_query("SELECT * FROM visits WHERE id = ?", (log_id,))
             if not rows:
-                self.send_json(404, {"error": "记录不存在"})
+                self.send_json(404, {"error": self.tr("missing")})
                 return
             self.send_json(200, rows[0])
             return
@@ -1781,14 +1927,14 @@ class Handler(BaseHTTPRequestHandler):
         fails = [stamp for stamp in login_fails.get(ip, []) if now - stamp < 600]
         if len(fails) >= 8:
             self.record(path="/admin/login", status=429, result="login_lock")
-            self.send_json(429, {"error": "尝试过多，请稍后再试"})
+            self.send_json(429, {"error": self.tr("login_lock")})
             return
         try:
             body = self.read_json()
             user = str(body.get("username") or "").strip()
             password = str(body.get("password") or "")
         except Exception:
-            self.send_json(400, {"error": "请求无效"})
+            self.send_json(400, {"error": self.tr("bad_request")})
             return
         cfg = current_cfg()
         ok = user == cfg.get("admin_user") and check_password(password, cfg.get("admin_hash") or "")
@@ -1796,7 +1942,7 @@ class Handler(BaseHTTPRequestHandler):
             fails.append(now)
             login_fails[ip] = fails
             self.record(path="/admin/login", status=401, result="login_fail")
-            self.send_json(401, {"error": "账号或密码错误"})
+            self.send_json(401, {"error": self.tr("bad_login")})
             return
         login_fails.pop(ip, None)
         token = secrets.token_urlsafe(24)
@@ -1819,12 +1965,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json(16384)
         except Exception:
-            self.send_json(400, {"error": "参数错误"})
+            self.send_json(400, {"error": self.tr("bad_params")})
             return
         retention = int(body.get("retention_days") or 14)
         hours = int(body.get("session_hours") or 12)
         if retention < 1 or retention > 90 or hours < 1 or hours > 168:
-            self.send_json(400, {"error": "保留天数或登录有效期超出范围"})
+            self.send_json(400, {"error": self.tr("bad_retention")})
             return
         qos_in = body.get("qos") or {}
         whitelist_in = qos_in.get("whitelist")
@@ -1833,7 +1979,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             whitelist = clean_whitelist(whitelist_in)
         except Exception:
-            self.send_json(400, {"error": "白名单格式不正确"})
+            self.send_json(400, {"error": self.tr("bad_whitelist")})
             return
 
         def mutate(cfg):
@@ -1872,7 +2018,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_json(32768)
             incoming = body.get("nodes")
             if not isinstance(incoming, list) or not incoming:
-                raise ValueError("至少保留一个节点")
+                raise ValueError("need_node")
             previous = {item.get("id"): item for item in current_cfg().get("nodes") or []}
             nodes = []
             for index, item in enumerate(incoming):
@@ -1884,17 +2030,17 @@ class Handler(BaseHTTPRequestHandler):
                     node["ros_password"] = old.get("ros_password") or ""
                 nodes.append(node)
         except ValueError as exc:
-            self.send_json(400, {"error": str(exc)})
+            self.send_json(400, {"error": translate_exc(self.pick_lang(), exc)})
             return
         except Exception:
-            self.send_json(400, {"error": "节点参数错误"})
+            self.send_json(400, {"error": self.tr("bad_node")})
             return
         ids = [item["id"] for item in nodes]
         if len(ids) != len(set(ids)):
-            self.send_json(400, {"error": "节点 ID 不能重复"})
+            self.send_json(400, {"error": self.tr("dup_node")})
             return
         if not any(item.get("enabled") for item in nodes):
-            self.send_json(400, {"error": "至少启用一个节点"})
+            self.send_json(400, {"error": self.tr("need_enabled")})
             return
 
         def mutate(cfg):
@@ -1911,19 +2057,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json()
         except Exception:
-            self.send_json(400, {"error": "参数错误"})
+            self.send_json(400, {"error": self.tr("bad_params")})
             return
         cfg = current_cfg()
         if not check_password(str(body.get("current") or ""), cfg.get("admin_hash") or ""):
-            self.send_json(401, {"error": "当前密码不正确"})
+            self.send_json(401, {"error": self.tr("bad_current")})
             return
         user = str(body.get("username") or cfg.get("admin_user") or "admin").strip()
         password = str(body.get("password") or "")
         if not re.match(r"^[A-Za-z0-9._-]{3,32}$", user):
-            self.send_json(400, {"error": "账号需为 3-32 位字母、数字、._-"})
+            self.send_json(400, {"error": self.tr("bad_username")})
             return
         if password and (len(password) < 8 or len(password) > 72):
-            self.send_json(400, {"error": "新密码需为 8 到 72 个字符"})
+            self.send_json(400, {"error": self.tr("bad_password")})
             return
 
         def mutate(item):
@@ -1946,31 +2092,34 @@ class Handler(BaseHTTPRequestHandler):
         family = "auto"
         node_id = ""
         if length <= 0 or length > 2048:
-            self.send_bytes(400, "请求无效。\n", "text/plain; charset=utf-8")
+            self.send_bytes(400, self.tr("bad_request_dot"), "text/plain; charset=utf-8")
             self.record(path="/api/run", status=400, result="bad")
             return
+        lang = self.pick_lang()
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            lang = self.pick_lang(payload)
             command = str(payload.get("command") or "")
             family = str(payload.get("family") or "auto")
             target = str(payload.get("target") or "")
             node_id = str(payload.get("node") or "")
             if command not in COMMANDS or family not in ("auto", "ipv4", "ipv6"):
-                raise ValueError("不支持的命令")
+                raise ValueError("bad_command")
             node = find_node(node_id)
             if not node:
-                raise ValueError("没有可用节点")
+                raise ValueError("no_node")
             resolved, version = resolve_target(target, family)
         except ValueError as exc:
-            self.send_bytes(400, str(exc) + "\n", "text/plain; charset=utf-8")
-            self.record(path="/api/run", status=400, result="bad", command=command, target=target, node=node_id, detail=str(exc))
+            text = translate_exc(lang, exc)
+            self.send_bytes(400, text + "\n", "text/plain; charset=utf-8")
+            self.record(path="/api/run", status=400, result="bad", command=command, target=target, node=node_id, detail=text)
             return
         except Exception:
-            self.send_bytes(400, "请求无效。\n", "text/plain; charset=utf-8")
+            self.send_bytes(400, msg(lang, "bad_request_dot"), "text/plain; charset=utf-8")
             self.record(path="/api/run", status=400, result="bad")
             return
 
-        reason = qos_check(ip, command, node)
+        reason = qos_check(ip, command, node, lang)
         if reason:
             self.send_bytes(429, reason + "\n", "text/plain; charset=utf-8")
             self.record(path="/api/run", status=429, result="limited", command=command, target=target, resolved=resolved, family=family, node=node["id"], detail=reason)
@@ -1996,14 +2145,14 @@ class Handler(BaseHTTPRequestHandler):
             place = node.get(command) if command in ("ping", "traceroute") else ""
             if command == "bgp" or place == "ros":
                 if command == "bgp":
-                    text = bgp_lookup(resolved, node)
+                    text = bgp_lookup(resolved, node, lang)
                 elif ros_login(node)["api"]:
-                    text = ros_api_tool(node, command, resolved)
+                    text = ros_api_tool(node, command, resolved, lang)
                 else:
                     remote, timeout = ros_tool(command, resolved)
                     text = ssh_exec(ros_login(node), remote, timeout)
                     if command == "traceroute":
-                        text = format_ros_trace_ssh(text)
+                        text = format_ros_trace_ssh(text, lang)
                 for line in text.splitlines():
                     emit(line)
             elif command in ("mtr", "nexttrace") or place == "linux":
@@ -2023,7 +2172,7 @@ class Handler(BaseHTTPRequestHandler):
                     while True:
                         if time.time() > deadline:
                             proc.kill()
-                            emit("超时，已停止。")
+                            emit(msg(lang, "timeout"))
                             result = "timeout"
                             break
                         line = proc.stdout.readline()
@@ -2032,12 +2181,12 @@ class Handler(BaseHTTPRequestHandler):
                         emit(line.rstrip("\n"))
                     proc.wait(timeout=2)
             else:
-                raise RuntimeError("该节点不支持这个命令")
+                raise RuntimeError("unsupported")
         except Exception as exc:
             result = "fail"
-            detail = str(exc)[:160]
+            detail = translate_exc(lang, exc)[:160]
             try:
-                emit("查询失败。")
+                emit(msg(lang, "query_fail"))
             except Exception:
                 pass
         finally:
