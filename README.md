@@ -38,3 +38,7 @@ LG_HOST=192.0.2.10 ./deploy.sh
 ```
 
 SSH 端口不是 22 时，同时设置 `LG_SSH_PORT`。`deploy.sh` 只更新程序和静态文件，不会覆盖设备上已有的 `/etc/looking-glass/config.json`。
+
+## 许可证
+
+本项目采用 MIT + NO CLAUDE License（MITNC-1.0），见 [LICENSE](LICENSE)。
